@@ -133,6 +133,14 @@ Stop the app before copying its files. Preserve `.env` and the entire private `d
 
 Start one instance with `npm start` in the new directory. Reopen the newly generated `data/Open.html` if the previous browser session asks for a token. API clients can keep using the same token and port. Verify `online`, `simReady`, and `lastSync` with `GET /api/status` before sending a message.
 
+## Docker Hub releases
+
+GitHub Actions runs the simulator tests and builds the Docker image on pull requests, pushes to `main`, and published GitHub releases.
+
+To enable publishing, create a Docker Hub repository named `tenda-4g06-sms-gw`. In the GitHub repository's Actions settings, set the repository variable `DOCKERHUB_USERNAME` and the repository secret `DOCKERHUB_TOKEN` with a Docker Hub access token that can write to the repository.
+
+Publish a [GitHub release](https://github.com/srakrn/tenda-4g06-sms-gw/releases/new) with a tag such as `v1.0.0`. When CI passes, the workflow pushes `<dockerhub-username>/tenda-4g06-sms-gw:v1.0.0` for Linux AMD64 and ARM64. Stable releases also update `latest`. Pre-releases publish only their version tag.
+
 ## Tests
 
 `npm test` runs integration tests against a simulated router on loopback. No router credentials, internet connection, or live SIM are needed.
