@@ -293,6 +293,43 @@ $('#history').onclick = () =>
   )
 $('#refresh').onclick = () => sync().catch((e) => toast(e.message))
 
+function updatePolling(polling = status.polling) {
+  const paused = polling?.paused === true
+  $('#polling').textContent = paused ? 'Polling paused' : 'Polling'
+  $('#polling-status').textContent = !paused
+    ? 'Automatic polling is running. Leave the duration blank to pause until you resume.'
+    : polling.resumeAt
+      ? 'Automatic polling resumes at ' + new Date(polling.resumeAt).toLocaleString() + '.'
+      : 'Automatic polling is paused until you resume.'
+  $('#polling-duration').hidden = paused
+  $('#polling-seconds').disabled = paused
+  $('#polling-submit').textContent = paused ? 'Resume polling' : 'Pause polling'
+}
+$('#polling').onclick = () => {
+  updatePolling()
+  $('#polling-dialog').showModal()
+}
+$('#polling-form').onsubmit = async (event) => {
+  event.preventDefault()
+  const submit = $('#polling-submit')
+  if (submit.disabled) return
+  const paused = !status.polling?.paused
+  const duration = $('#polling-seconds')
+  const body = paused && duration.value !== '' ? { paused, seconds: duration.valueAsNumber } : { paused }
+  submit.disabled = true
+  try {
+    status.polling = await api('polling', body, 'PUT')
+    updatePolling()
+    duration.value = ''
+    $('#polling-dialog').close()
+    await refresh()
+  } catch (error) {
+    toast(error.message)
+  } finally {
+    submit.disabled = false
+  }
+}
+
 for (let n = 0; n < 60; n++) {
   const number = String(n).padStart(2, '0')
   if (n < 24) $('#hour').add(new Option(number, number))
@@ -392,6 +429,8 @@ function docs() {
       'Sync now. Set history to true to include older messages, which may mark conversations read on the router.',
       { history: false },
     ],
+    ['GET', 'polling', 'Read polling state', 'Returns paused and the automatic resume time, if set.'],
+    ['PUT', 'polling', 'Set polling state', 'Set paused to true with optional seconds, or false to resume. Manual sync remains available.', { paused: true, seconds: 60 }],
     ['GET', 'inbox?q=', 'List conversations', 'Use q to search archived messages and sender IDs.'],
     ['GET', 'thread?phone=0812345678', 'Read conversation', 'Returns cached messages in time order.'],
     ['POST', 'read', 'Mark messages read', 'Marks local messages through the given gateway ID as read.',
@@ -516,11 +555,17 @@ async function refresh() {
   status = s
   $('#login').hidden = true
   $('#app').hidden = false
-  $('#online').textContent = s.online ? 'Connected' : s.lastSync || !s.syncing ? 'Offline' : 'Connecting'
+  const waitingWhilePaused = s.polling?.paused && !s.lastSync && !s.syncing
+  $('#online').textContent = s.online
+    ? 'Connected'
+    : waitingWhilePaused
+      ? 'Paused'
+      : s.lastSync || !s.syncing ? 'Offline' : 'Connecting'
+  updatePolling(s.polling)
   $('#online').classList.toggle('up', s.online)
   $$('.signal b').forEach((b, i) => b.classList.toggle('on', s.online && i < s.signal))
   const warning = !s.online
-    ? s.error
+    ? waitingWhilePaused ? null : s.error
     : !s.simReady
       ? 'SIM unavailable.'
       : s.sms === 'full'

@@ -126,6 +126,21 @@ export class Archive {
     return status
   }
 
+  getPollingPause() {
+    const row = this.db.prepare("SELECT value FROM state WHERE key='pollingPause'").get()
+    return row ? Number(row.value) : null
+  }
+
+  setPollingPause(until) {
+    if (until === null) {
+      this.db.prepare("DELETE FROM state WHERE key='pollingPause'").run()
+    } else {
+      this.db.prepare(
+        "INSERT INTO state VALUES ('pollingPause', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+      ).run(String(until))
+    }
+  }
+
   nextWebhook(destination, now) {
     return this.db.prepare(
       `SELECT o.attempts, m.id, m.routerId, m.phone, m.time, m.content

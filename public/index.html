@@ -42,7 +42,10 @@
         <section id="messages" hidden>
           <div class="title">
             <h1>Messages</h1>
-            <button class="primary" id="new"><i data-icon="edit"></i>New message</button>
+            <div class="message-actions">
+              <button class="outline" id="polling">Polling</button>
+              <button class="primary" id="new"><i data-icon="edit"></i>New message</button>
+            </div>
           </div>
           <div class="panel workspace">
             <aside>
@@ -167,6 +170,20 @@
         </label>
         <div class="row">
           <small id="chars"></small><button class="primary"><i data-icon="send"></i>Send message</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="polling-dialog" aria-labelledby="polling-heading">
+      <form id="polling-form">
+        <h2 id="polling-heading">Automatic polling</h2>
+        <p id="polling-status" role="status"></p>
+        <label id="polling-duration">
+          Pause for seconds (optional)
+          <input id="polling-seconds" type="number" min="1" max="2147483" step="1" />
+        </label>
+        <div class="actions">
+          <button type="button" class="outline" data-close>Close</button>
+          <button class="primary" id="polling-submit">Pause polling</button>
         </div>
       </form>
     </dialog>

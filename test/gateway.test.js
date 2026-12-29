@@ -355,3 +355,80 @@ test('incoming webhook retries across gateway restarts and excludes imports and 
     message: { id: body.message.id, routerId: '99', phone: '8000', time: 1798000099, content: 'New inbound' },
   })
 })
+
+test('pauses and resumes automatic polling while allowing manual sync', async (t) => {
+  const { state, router } = await device(t)
+  const dir = mkdtempSync(join(tmpdir(), 'tenda-polling-'))
+  const database = join(dir, 'messages.sqlite')
+  let archive
+  let server
+  let origin
+  async function start(pollSeconds = 0.05) {
+    archive = new Archive(database)
+    server = gateway({ router, archive, token: 'test-token', pollSeconds })
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    origin = 'http://127.0.0.1:' + server.address().port
+  }
+  async function stop() {
+    if (server?.listening) await new Promise((resolve) => server.close(resolve))
+    archive?.db.close()
+    archive = undefined
+  }
+  t.after(async () => {
+    await stop()
+    rmSync(dir, { recursive: true, force: true })
+  })
+  async function request(path, body, method = 'PUT', auth = true) {
+    const response = await fetch(origin + '/api/' + path, {
+      method: body === undefined ? 'GET' : method,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(auth ? { Authorization: 'Bearer test-token' } : {}),
+      },
+      body: JSON.stringify(body),
+    })
+    return { status: response.status, data: await response.json() }
+  }
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+  async function waitForMessage(id) {
+    for (let tries = 0; tries < 150; tries++) {
+      if (archive.thread('8000').some((message) => message.routerId === String(id))) return
+      await sleep(20)
+    }
+    assert.fail('Timed out waiting for automatic polling')
+  }
+
+  await start()
+  await waitForMessage(1)
+  assert.equal((await request('polling', { paused: true }, 'PUT', false)).status, 401)
+  for (const body of [{}, { paused: true, seconds: 0 }, { paused: true, seconds: 1.5 }, { paused: false, seconds: 1 }])
+    assert.equal((await request('polling', body)).status, 400)
+  const paused = { paused: true, resumeAt: null }
+  const resumed = { paused: false, resumeAt: null }
+  assert.deepEqual(await request('polling', { paused: true }), { status: 200, data: paused })
+  await stop()
+  state.threads.get('8000').push(sms(101))
+  await start()
+  assert.deepEqual((await request('status')).data.polling, paused)
+  await sleep(140)
+  assert.equal(archive.thread('8000').length, 1)
+  assert.equal((await request('sync', {}, 'POST')).status, 200)
+  assert.equal(archive.thread('8000').length, 2)
+  assert.deepEqual((await request('polling')).data, paused)
+
+  const timed = (await request('polling', { paused: true, seconds: 1 })).data
+  assert.equal(timed.paused, true)
+  assert.ok(Date.parse(timed.resumeAt) > Date.now())
+  await stop()
+  state.threads.get('8000').push(sms(102))
+  await start(60)
+  assert.deepEqual((await request('polling')).data, timed)
+  await waitForMessage(102)
+  assert.deepEqual((await request('polling')).data, resumed)
+
+  await request('polling', { paused: true })
+  state.threads.get('8000').push(sms(103))
+  assert.deepEqual((await request('polling', { paused: false })).data, resumed)
+  await waitForMessage(103)
+})

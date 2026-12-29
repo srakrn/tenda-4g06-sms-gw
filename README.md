@@ -74,6 +74,10 @@ The gateway sends a JSON POST for newly archived inbound SMS found during regula
 
 Return any HTTP 2xx response after accepting the event. Failed or timed-out deliveries retry with backoff from five seconds up to one hour. The queue survives gateway restarts. Deduplicate by event ID within each gateway because a receiver can accept a request whose acknowledgement never reaches the gateway. Pending deliveries stay associated with the URL configured when they were queued and resume if that URL is restored.
 
+### Pause automatic polling
+
+Select **Polling** in Messages. Enter a duration in seconds or leave it blank to pause until you select **Resume polling**. The pause applies across gateway restarts. A timed pause ends at the saved deadline, and resuming requests a sync immediately. An automatic sync already in progress can finish. Manual sync, history imports, SMS sends, and delivery of queued webhooks remain available.
+
 ## API
 
 Use the API tab to edit requests, send them with your current browser credential, inspect HTTP status and JSON, or copy a cURL command. Write requests require confirmation. For each new SMS, enter a new idempotency key. Keep the existing key when retrying the same SMS. Use a bearer token for every request and JSON bodies for writes. Load just the token from the configured file in a local shell without printing it.
@@ -112,7 +116,9 @@ HTTP 202 means the router accepted the submission. A reused key with the same pa
 
 | Method and path under /api | Request or result |
 | --- | --- |
-| GET /status | Router state, SIM readiness, clock, signal, firmware, schedule, sync status |
+| GET /status | Router state, SIM readiness, clock, signal, firmware, schedule, sync status, and polling state |
+| GET /polling | Current state as `{"paused":true,"resumeAt":null}`. A timed pause returns an ISO 8601 deadline |
+| PUT /polling | `{"paused":true}` pauses until resumed. Add `"seconds":60` for a timed pause (1 to 2,147,483 seconds). Use `{"paused":false}` to resume |
 | GET /messages | Optional `after`, `direction=in` or `out`, and `limit` from 1–500 |
 | POST /messages | `{"phone":"0812345678","content":"Hello"}` |
 | GET /inbox?q=text | Search archived messages and sender IDs, one row per conversation |
@@ -139,7 +145,15 @@ GitHub Actions runs the simulator tests and builds the Docker image on pull requ
 
 To enable publishing, create a Docker Hub repository named `tenda-4g06-sms-gw`. In the GitHub repository's Actions settings, set the repository variable `DOCKERHUB_USERNAME` and the repository secret `DOCKERHUB_TOKEN` with a Docker Hub access token that can write to the repository.
 
-Publish a [GitHub release](https://github.com/srakrn/tenda-4g06-sms-gw/releases/new) with a tag such as `v1.0.0`. When CI passes, the workflow pushes `<dockerhub-username>/tenda-4g06-sms-gw:v1.0.0` for Linux AMD64 and ARM64. Stable releases also update `latest`. Pre-releases publish only their version tag.
+### Versioning and release process
+
+Use [Semantic Versioning](https://semver.org/). Bump the patch for compatible fixes, the minor for compatible features, and the major for breaking API, configuration, or deployment changes. Use `-alpha.1`, `-beta.1`, or `-rc.1` for previews and increment the suffix for each new preview.
+
+1. Update `package.json` to the release version and commit it. Use a new version for each release.
+2. Publish a [GitHub release](https://github.com/srakrn/tenda-4g06-sms-gw/releases/new) from the tested commit with a matching `v`-prefixed tag, such as `v1.0.0` or `v1.1.0-rc.1`. Mark previews as pre-releases. Include user-visible changes and any upgrade steps in the release notes.
+3. After CI passes, verify the matching Docker Hub tag. Each release publishes one multi-platform image for Linux AMD64 and ARM64. The workflow also moves `latest` to that image digest when GitHub identifies the release as the latest stable release. For a maintenance release on an older version line, leave GitHub's **Set as the latest release** option unchecked.
+
+Use the exact version tag or image digest for repeatable deployments and rollbacks. Keep the stack's data volume and configuration when changing image versions. Use a new version to ship a fix, and check release notes for database compatibility before rolling back.
 
 ## Tests
 

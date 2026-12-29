@@ -85,6 +85,23 @@ export function gateway({ router, archive, token, browserKey, pollSeconds = 20, 
   let pollQueued = false
   let status = { online: false, lastSync: null, error: 'Connecting to router…' }
   let pauseUntil = 0
+  const maxPauseSeconds = 2_147_483
+  let pollingPause = archive.getPollingPause()
+  let resumeTimer
+  function polling() {
+    const paused = pollingPause === 0 || pollingPause > Date.now()
+    return { paused, resumeAt: paused && pollingPause ? new Date(pollingPause).toISOString() : null }
+  }
+  function scheduleResume() {
+    clearTimeout(resumeTimer)
+    const remaining = pollingPause - Date.now()
+    if (remaining > 0) {
+      resumeTimer = setTimeout(() => {
+        scheduleResume()
+        poll()
+      }, Math.min(remaining, 2_147_483_647))
+    }
+  }
   function serial(operation) {
     const result = queue.then(operation)
     queue = result.catch(() => {})
@@ -109,9 +126,12 @@ export function gateway({ router, archive, token, browserKey, pollSeconds = 20, 
     }
   }
   function poll() {
-    if (pollQueued || syncing || Date.now() < pauseUntil) return
+    if (!server.listening || pollQueued || syncing || polling().paused || Date.now() < pauseUntil)
+      return
     pollQueued = true
-    serial(() => sync())
+    serial(() => {
+      if (server.listening && !polling().paused && Date.now() >= pauseUntil) return sync()
+    })
       .catch((error) => {
         if (!(error instanceof GatewayError)) console.error('Sync failed:', error.code || error.name)
       })
@@ -151,7 +171,8 @@ export function gateway({ router, archive, token, browserKey, pollSeconds = 20, 
         throw new GatewayError(401, 'Enter a valid gateway token.')
       }
       const route = req.method + ' ' + pathname
-      if (route === 'GET /api/status') return reply({ ...status, syncing, pollSeconds })
+      if (route === 'GET /api/status') return reply({ ...status, syncing, pollSeconds, polling: polling() })
+      if (route === 'GET /api/polling') return reply(polling())
       if (route === 'GET /api/schedule') {
         if (!status.online) throw new GatewayError(503, status.error)
         return reply(status.schedule)
@@ -174,6 +195,22 @@ export function gateway({ router, archive, token, browserKey, pollSeconds = 20, 
       if (route === 'GET /api/inbox') return reply(archive.inbox(query.get('q') || ''))
       if (route === 'GET /api/thread') return reply(archive.thread(query.get('phone') || ''))
       const body = ['POST', 'PUT'].includes(req.method) ? await jsonBody(req) : {}
+      if (route === 'PUT /api/polling') {
+        const { paused, seconds } = body
+        check(typeof paused === 'boolean', 'Supply paused as true or false.')
+        check(
+          seconds === undefined ||
+            (paused && Number.isInteger(seconds) && seconds >= 1 && seconds <= maxPauseSeconds),
+          'Supply seconds between 1 and ' + maxPauseSeconds + ' when pausing.',
+        )
+        const wasPaused = polling().paused
+        const until = paused ? (seconds === undefined ? 0 : Date.now() + seconds * 1000) : null
+        archive.setPollingPause(until)
+        pollingPause = until
+        scheduleResume()
+        if (!paused && wasPaused) poll()
+        return reply(polling())
+      }
       if (route === 'POST /api/read') {
         check(typeof body.phone === 'string' && Number.isSafeInteger(body.through))
         archive.markRead(body.phone, body.through)
@@ -243,11 +280,13 @@ export function gateway({ router, archive, token, browserKey, pollSeconds = 20, 
     }
   })
   server.once('listening', () => {
+    scheduleResume()
     poll()
     const timer = setInterval(poll, pollSeconds * 1000)
     const webhookTimer = destination && setInterval(deliverWebhook, 1000)
     if (destination) void deliverWebhook()
     server.once('close', () => {
+      clearTimeout(resumeTimer)
       clearInterval(timer)
       clearInterval(webhookTimer)
       webhookAbort.abort()
