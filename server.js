@@ -217,6 +217,19 @@ export function gateway({ router, archive, token, browserKey, pollSeconds = 20, 
         return reply({ ok: true })
       }
       if (route === 'POST /api/sync') return reply(await serial(() => sync(body.history === true)))
+      if (route === 'POST /api/ussd') {
+        const { code } = body
+        check(
+          typeof code === 'string' &&
+            code.length <= 182 &&
+            (/^[0-9]+$/.test(code) || /^[*#]{1,2}(?:[0-9A-Za-z]+\*)*[0-9A-Za-z]+#$/.test(code)),
+          'Enter a USSD command of up to 182 characters.',
+        )
+        return reply(await serial(() => {
+          ensureRunning()
+          return router.ussd(code)
+        }))
+      }
       if (route === 'POST /api/messages') {
         const { phone, content } = body
         check(

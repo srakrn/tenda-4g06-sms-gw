@@ -22,7 +22,7 @@ export class Router {
     this.#password = password
   }
 
-  async #request(path, data) {
+  async #request(path, data, timeout = data ? 30000 : 10000) {
     const headers = {
       'User-Agent': 'TendaGateway/1.0',
       Accept: '*/*',
@@ -47,7 +47,7 @@ export class Router {
             agent: false,
             insecureHTTPParser: true,
             method: data ? 'POST' : 'GET',
-            signal: AbortSignal.timeout(data ? 30000 : 10000),
+            signal: AbortSignal.timeout(timeout),
           },
           resolve,
         )
@@ -103,9 +103,9 @@ export class Router {
     return result
   }
 
-  async #set(data, accepted = [0]) {
+  async #set(data, accepted = [0], timeout) {
     // Every write has a read preflight. Never replay a write after a transport error.
-    const result = await this.#request('/goform/setModules', data)
+    const result = await this.#request('/goform/setModules', data, timeout)
     if (String(result.errCode) === '1000') {
       this.#cookie = ''
       throw new GatewayError(502, 'Router session expired. Request rejected.')
@@ -113,6 +113,7 @@ export class Router {
     if (!accepted.map(String).includes(String(result.errCode))) {
       throw new GatewayError(502, 'The router did not confirm the request.')
     }
+    return result
   }
 
   async status() {
@@ -168,6 +169,22 @@ export class Router {
     if (['sending', 'full'].includes(smsStatus.status))
       throw new GatewayError(409, 'Router is busy or SMS storage is full.')
     await this.#set({ sendSms: { phone, content, time: String(Math.floor(Date.now() / 1000)) } })
+  }
+
+  async ussd(code) {
+    const { simStatus, smsStatus } = await this.get('simStatus,smsStatus')
+    if (!['0', '5'].includes(String(simStatus.simStatus)))
+      throw new GatewayError(409, 'SIM is not ready.')
+    if (smsStatus.status === 'sending')
+      throw new GatewayError(409, 'Wait for the current SMS to finish.')
+    try {
+      const { ussd } = await this.#set({ ussd: { ussdCmd: code } }, [0], 60000)
+      if (typeof ussd?.ussdResult !== 'string') throw protocolError()
+      return { response: ussd.ussdResult }
+    } catch (error) {
+      if (!(error instanceof GatewayError)) throw error
+      throw new GatewayError(error.status, 'No confirmed USSD result. Check with your carrier before sending again.')
+    }
   }
 
   async schedule({ enabled, time, delay }) {

@@ -26,6 +26,7 @@
           <div class="brand"><img src="/icon.svg" width="34" height="34" alt="" /> SMS Gateway</div>
           <nav>
             <a href="#messages"><i data-icon="messages"></i>Messages</a>
+            <a href="#ussd"><i data-icon="ussd"></i>USSD</a>
             <a href="#restarts"><i data-icon="clock"></i>Restarts</a>
             <a href="#api"><i data-icon="code"></i>API</a>
           </nav>
@@ -99,6 +100,17 @@
               </div>
             </article>
           </div>
+        </section>
+        <section id="ussd" class="narrow" hidden>
+          <div class="title"><h1>USSD</h1></div>
+          <form class="panel settings" id="ussd-form">
+            <label class="api-field">
+              Carrier command
+              <input id="ussd-code" type="text" maxlength="182" autocomplete="off" spellcheck="false" required />
+            </label>
+            <button class="primary" id="ussd-send">Send USSD</button>
+            <pre id="ussd-response" role="status" hidden></pre>
+          </form>
         </section>
         <section id="restarts" class="narrow" hidden>
           <div class="title"><h1>Restarts</h1></div>

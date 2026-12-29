@@ -8,6 +8,7 @@ const el = (tag, text, cls) => {
 }
 const icons = {
   messages: 'M21 13a4 4 0 0 1-4 4H9l-6 4V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4z M8 10h.1m3.9 0h.1m3.9 0h.1',
+  ussd: 'M8 3 6 21M16 3l-2 18M3 9h18M3 15h18',
   code: 'm7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16',
   clock: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 6v6l4 2',
   history: 'M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v6l4 2',
@@ -41,7 +42,7 @@ let listVersion = 0,
   saving = false
 const drafts = new Map()
 const mobile = matchMedia('(max-width:720px)')
-const page = () => (['#api', '#restarts'].includes(location.hash) ? location.hash : '#messages')
+const page = () => (['#api', '#restarts', '#ussd'].includes(location.hash) ? location.hash : '#messages')
 const date = (time) => new Date(time * 1000)
 const clock = (d) => d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
 const today = (d) => d.toDateString() === new Date().toDateString()
@@ -63,6 +64,9 @@ function logout() {
   $('#app').hidden = true
   $('#login').hidden = false
   $('dialog[open]')?.close()
+  $('#ussd-form').reset()
+  $('#ussd-response').textContent = ''
+  $('#ussd-response').hidden = true
   $$('.api-response').forEach((response) => {
     response.textContent = ''
     response.hidden = true
@@ -401,6 +405,28 @@ $('#restart').onclick = () =>
     },
   )
 
+$('#ussd-form').onsubmit = async (event) => {
+  event.preventDefault()
+  const button = $('#ussd-send')
+  if (button.disabled) return
+  const input = $('#ussd-code')
+  const response = $('#ussd-response')
+  const activeKey = key
+  button.disabled = true
+  input.disabled = true
+  response.hidden = false
+  response.textContent = 'Waiting for the carrier…'
+  try {
+    const result = await api('ussd', { code: input.value.trim() })
+    if (key === activeKey) response.textContent = result.response || 'The carrier returned an empty response.'
+  } catch (error) {
+    if (key === activeKey) response.textContent = error.message
+  } finally {
+    button.disabled = false
+    input.disabled = false
+  }
+}
+
 function docs() {
   const endpoints = [
     [
@@ -429,6 +455,7 @@ function docs() {
       'Sync now. Set history to true to include older messages, which may mark conversations read on the router.',
       { history: false },
     ],
+    ['POST', 'ussd', 'Send USSD', 'Replace the example with a code from your carrier. The request waits for the carrier response.', { code: '*123#' }],
     ['GET', 'polling', 'Read polling state', 'Returns paused and the automatic resume time, if set.'],
     ['PUT', 'polling', 'Set polling state', 'Set paused to true with optional seconds, or false to resume. Manual sync remains available.', { paused: true, seconds: 60 }],
     ['GET', 'inbox?q=', 'List conversations', 'Use q to search archived messages and sender IDs.'],

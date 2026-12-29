@@ -52,6 +52,12 @@ On first sync the app stores the latest SMS from each conversation. **Import his
 
 The firmware's compose form accepts up to 12 digits with no spaces or plus sign. Alphanumeric senders are read-only. The message limit is 1600 ASCII characters or 700 UTF-16 code units for non-ASCII text. Long messages may incur multiple SMS charges. Outgoing status comes from the router and does not guarantee delivery to the recipient.
 
+## USSD
+
+Open the **USSD** tab, enter a command from your mobile carrier, and select **Send USSD**. The router returns the carrier's response in the same request. For a menu, enter the carrier's requested numeric reply separately while its session is still active. The carrier controls session availability and which commands are supported. Some commands can change your mobile plan or incur charges.
+
+USSD commands and responses are kept out of the SMS archive. The gateway serializes USSD with other router operations and waits up to 60 seconds for the firmware's reply after submission. If the result is unconfirmed, check with the carrier before trying again.
+
 ## Incoming SMS webhooks
 
 Set `SMS_WEBHOOK_URL` in `.env` or the stack environment and restart the gateway. The receiver must be reachable from the gateway. Use HTTPS when delivering outside the local machine because the request includes SMS content. If the receiver requires bearer authentication, set `SMS_WEBHOOK_TOKEN` to its token.
@@ -120,6 +126,7 @@ HTTP 202 means the router accepted the submission. A reused key with the same pa
 | GET /polling | Current state as `{"paused":true,"resumeAt":null}`. A timed pause returns an ISO 8601 deadline |
 | PUT /polling | `{"paused":true}` pauses until resumed. Add `"seconds":60` for a timed pause (1 to 2,147,483 seconds). Use `{"paused":false}` to resume |
 | GET /messages | Optional `after`, `direction=in` or `out`, and `limit` from 1–500 |
+| POST /ussd | `{"code":"*123#"}` submits a USSD command. Returns `{"response":"..."}` |
 | POST /messages | `{"phone":"0812345678","content":"Hello"}` |
 | GET /inbox?q=text | Search archived messages and sender IDs, one row per conversation |
 | GET /thread?phone=0812345678 | All cached messages for this sender in time order |

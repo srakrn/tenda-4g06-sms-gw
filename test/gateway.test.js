@@ -70,6 +70,8 @@ async function device(t) {
       const payload = JSON.parse(data)
       state.writes.push(payload)
       if (state.disconnect) return req.socket.destroy()
+      if (payload.ussd && !state.missingUssdResult)
+        return json({ errCode: '0', ussd: { ussdResult: 'Reply 1 for details\nยอดคงเหลือ' } })
       if (payload.autoMaintenance && !state.ignoreSchedule)
         Object.assign(state.autoMaintenance, payload.autoMaintenance)
       return json({ errCode: payload.reboot ? 100 : 0 })
@@ -431,4 +433,38 @@ test('pauses and resumes automatic polling while allowing manual sync', async (t
   state.threads.get('8000').push(sms(103))
   assert.deepEqual((await request('polling', { paused: false })).data, resumed)
   await waitForMessage(103)
+})
+
+test('USSD uses the authenticated router session and returns the carrier response', async (t) => {
+  const { state, request } = await app(t)
+  assert.equal((await request('ussd', { code: '*123#' }, 'POST', { Authorization: '' })).status, 401)
+  for (const code of [null, '', '*123', '*123#\n', '|123#', '1'.repeat(183), 1]) {
+    assert.equal((await request('ussd', { code })).status, 400)
+  }
+  state.simStatus.simStatus = '1'
+  assert.equal((await request('ussd', { code: '*123#' })).status, 409)
+  state.simStatus.simStatus = '0'
+  state.smsStatus.status = 'sending'
+  assert.equal((await request('ussd', { code: '*123#' })).status, 409)
+  assert.deepEqual(state.writes, [])
+
+  state.smsStatus.status = 'full'
+  state.expire = true
+  assert.deepEqual(await request('ussd', { code: '*123#' }), {
+    status: 200,
+    data: { response: 'Reply 1 for details\nยอดคงเหลือ' },
+  })
+  assert.equal((await request('ussd', { code: '1' })).status, 200)
+  assert.deepEqual(state.writes, [
+    { ussd: { ussdCmd: '*123#' } },
+    { ussd: { ussdCmd: '1' } },
+  ])
+
+  state.missingUssdResult = true
+  assert.equal((await request('ussd', { code: '*123#' })).status, 502)
+  state.disconnect = true
+  const unconfirmed = await request('ussd', { code: '*123#' })
+  assert.equal(unconfirmed.status, 503)
+  assert.match(unconfirmed.data.error, /No confirmed USSD result/)
+  assert.equal(state.writes.length, 4)
 })
