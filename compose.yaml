@@ -1,0 +1,19 @@
+services:
+  gateway:
+    build: .
+    init: true
+    restart: unless-stopped
+    ports:
+      - "${GATEWAY_BIND_IP:-127.0.0.1}:${GATEWAY_PORT:-8787}:8787"
+    environment:
+      TENDA_URL: "${TENDA_URL:-http://192.168.0.1}"
+      TENDA_PASSWORD: "${TENDA_PASSWORD:?Set TENDA_PASSWORD}"
+      API_TOKEN: "${API_TOKEN:?Set API_TOKEN}"
+      SMS_WEBHOOK_URL: "${SMS_WEBHOOK_URL:-}"
+      SMS_WEBHOOK_TOKEN: "${SMS_WEBHOOK_TOKEN:-}"
+      POLL_SECONDS: "${POLL_SECONDS:-20}"
+    volumes:
+      - gateway-data:/app/data
+
+volumes:
+  gateway-data:

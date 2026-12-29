@@ -1,0 +1,8 @@
+**
+!Dockerfile
+!package.json
+!archive.js
+!router.js
+!server.js
+!public/
+!public/**
